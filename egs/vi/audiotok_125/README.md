@@ -69,7 +69,9 @@ flowchart LR
   chunk-size assert, metadata, opset 14.
 - `audiotok/streaming_decode.py`: `kaldifeat` imported lazily (only its own
   on-the-fly fbank needs it; it is not installed in the `audiotok` env).
-- Stage scripts: three tokenizer variables, DDP ports 1237x (ASR uses 1236x).
+- Stage scripts: renamed to the 3-stage layout (see Run), shared code in
+  `common.sh`, tokenizer variables, `--dry-run 1`, DDP ports 12374-12376 (ASR
+  uses 1236x).
 - `data`, `local`, `shared` are symlinks; `prepare.sh` (re)creates them. The
   root `.gitignore` ignores `data`, so run `bash prepare.sh` after a fresh clone.
 
@@ -83,26 +85,37 @@ export PYTHONPATH=$(cd ../../.. && pwd):$PWD/audiotok
 bash prepare.sh                        # link ../ASR/data
 ```
 
-Full pipeline (same budgets as the 25 Hz run that produced TARGET25):
+Full pipeline, three stages (same budgets as the 25 Hz run that produced TARGET25):
+
+| Stage | Script | Trains | Attention | Init | Epochs | Exp dir | `../ASR` name |
+|---|---|---|---|---|---|---|---|
+| 1 | `stage1.sh` | tokenizer only (encoder, decoder, joiner frozen) | full (`--causal 0`) | gipformer `model.pt` | 10 | `audiotok/exp_stage1` | `stage1.sh` / `exp_stage1` |
+| 2 | `stage2.sh` | everything | full (`--causal 0`) | `exp_stage1/epoch-10.pt` | 6 | `audiotok/exp_stage2` | `stage1a.sh` / `exp_stage1a` |
+| 3 (target) | `stage3.sh` | everything | causal, chunk `16,32,64,-1`, left `64,128,256,-1` | `exp_stage2/epoch-6.pt` | 20 | `audiotok/exp_stage3` | `stage2.sh` / `exp_stage2` (TARGET25) |
 
 ```bash
-bash stage1.sh     # frozen gipformer, tokenizer only, 10 epochs, -> audiotok/exp_stage1
-bash stage1a.sh    # non-causal full fine-tune, 6 epochs, -> audiotok/exp_stage1a
-bash stage2.sh     # causal full fine-tune, 20 epochs, -> audiotok/exp_stage2
+bash stage1.sh
+bash stage2.sh
+bash stage3.sh
+bash stage3.sh --from-scratch 1   # causal from random init -> audiotok/exp_stage3_scratch
 # options: --gpus 2,3 --world-size 2 --tokenizer-downsample-kernel 4 ...
+# --dry-run 1 prints the resolved train.py command without training
 ```
+
+`common.sh` holds the shared setup (conda, checks, `PYTHONPATH`, tokenizer
+flags, `train.py` call); each `stageN.sh` only sets its defaults and stage flags.
 
 Checks, evaluation, tokens, export:
 
 ```bash
 python3 audiotok/verify_tokens.py --mode correctness --device cpu
 CUDA_VISIBLE_DEVICES=1 python3 research/smoke_test.py
-python3 research/evaluate.py --mode streaming --exp-dir audiotok/exp_stage2 \
+python3 research/evaluate.py --mode streaming --exp-dir audiotok/exp_stage3 \
   --epoch 20 --avg 5 --use-averaged-model 1 --causal 1 --chunk-size 32 --left-context-frames 256
-python3 audiotok/extract_tokens.py --checkpoint audiotok/exp_stage2/epoch-20.pt \
+python3 audiotok/extract_tokens.py --checkpoint audiotok/exp_stage3/epoch-20.pt \
   --use-audio-tokenizer 1 --causal 1 --chunk-size 32 --left-context-frames 256 \
-  --cuts data/fbank/vi_cuts_test_s1.jsonl.gz --output audiotok/exp_stage2/tokens_test.jsonl
-python3 audiotok/export-onnx-streaming.py --exp-dir audiotok/exp_stage2 --epoch 20 --avg 5 \
+  --cuts data/fbank/vi_cuts_test_s1.jsonl.gz --output audiotok/exp_stage3/tokens_test.jsonl
+python3 audiotok/export-onnx-streaming.py --exp-dir audiotok/exp_stage3 --epoch 20 --avg 5 \
   --tokens data/lang_bpe_2000/tokens.txt --use-audio-tokenizer 1 \
   --causal 1 --chunk-size 32 --left-context-frames 256
 ```

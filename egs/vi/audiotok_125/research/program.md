@@ -10,9 +10,11 @@ Two levels of targets:
   gap_closed = (B0 - best) / (B0 - R25-proxy). CEILING (gipformer, no
   tokenizer) is the absolute bound.
 - Final (outside this loop, human-gated): promoted configs trained with the full
-  stage1 -> stage1a -> stage2 pipeline must reach streaming WER <= TARGET25 +
-  TOL_WER, where TARGET25 = ASR/audiotok/exp_stage2 epoch 20 avg 5 (25 Hz,
-  250 bit/s). Do not compare proxy numbers with TARGET25 directly.
+  stage1.sh -> stage2.sh -> stage3.sh pipeline (frozen non-causal -> full
+  fine-tune non-causal -> full fine-tune causal) must reach streaming WER <=
+  TARGET25 + TOL_WER, where TARGET25 = ../ASR/audiotok/exp_stage2 epoch 20 avg 5
+  (25 Hz, 250 bit/s; the 25 Hz recipe's causal stage, our stage 3). Do not
+  compare proxy numbers with TARGET25 directly.
 
 All commands run from icefall/egs/vi/audiotok_125 with:
     source ~/miniconda3/etc/profile.d/conda.sh && conda activate audiotok
@@ -122,9 +124,9 @@ Capacity before the quantizer matters most; the upsampler cannot add token info.
 ## Promotion (human-gated, outside the loop)
 When the best proxy config beats B0 by >= 3x NOISE_MARGIN_WER, or once a day,
 write research/promote.md with the top 2-3 distinct configs (commit and
-EXTRA_FLAGS) plus B0 as the control. The human runs stage1.sh -> stage1a.sh ->
-stage2.sh for each with the default (TARGET25-equal) budget, then
-`python3 research/evaluate.py --mode streaming --exp-dir audiotok/exp_stage2
+EXTRA_FLAGS) plus B0 as the control. The human runs stage1.sh -> stage2.sh ->
+stage3.sh for each with the default (TARGET25-equal) budget, then
+`python3 research/evaluate.py --mode streaming --exp-dir audiotok/exp_stage3
 --epoch 20 --avg 5 --use-averaged-model 1 --causal 1 --chunk-size 32
 --left-context-frames 256 <EXTRA_FLAGS>`. Results go into notes.md as a
 table: TARGET25, B0-full and each promoted config. Success = a promoted config

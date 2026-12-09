@@ -24,6 +24,11 @@ section for the file-by-file summary. In short:
 - `research/`: `prepare_research.py` (constants, dev set), `evaluate.py`
   (metric + gates), `run_experiment.sh`, `config.sh` (B0), `smoke_test.py`,
   `program.md`, this file.
+- Training is three scripts sharing `common.sh`: `stage1.sh` (frozen gipformer,
+  tokenizer only, non-causal) -> `stage2.sh` (full fine-tune, non-causal) ->
+  `stage3.sh` (full fine-tune, causal, the target; `--from-scratch 1` for random
+  init). `--dry-run 1` prints the train.py command. In `../ASR` the same
+  stages are named stage1 / stage1a / stage2.
 
 ## Bugs found and fixed on the way (relevant to ../ASR results too)
 
@@ -126,8 +131,8 @@ export PYTHONPATH=$(cd ../../.. && pwd):$PWD/audiotok
 
 ## Known limits
 
-- The proxy is Stage-1, non-causal and frozen; only promoted full stage1 ->
-  stage1a -> stage2 runs (with B0 as control) count as conclusions.
+- The proxy is Stage-1, non-causal and frozen; only promoted full stage1.sh ->
+  stage2.sh -> stage3.sh runs (with B0 as control) count as conclusions.
 - GPUs are shared with other users' jobs; the batch budget (not wall clock) keeps
   runs comparable, the timeout catches stalls.
 - The bitrate cap is 125 bit/s (half-bitrate framing, agreed).

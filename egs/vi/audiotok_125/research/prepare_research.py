@@ -26,7 +26,7 @@ TOKEN_RATE_TOL_HZ = 0.2
 # Half-bitrate framing (agreed): 12.5 Hz * log2(codebook) <= 125 bit/s,
 # i.e. prod(--fsq-levels) <= 1024.
 BITRATE_CAP_BPS = 125.0
-# Final success: promoted 12.5 Hz model (full stage1 -> 1a -> 2) reaches
+# Final success: promoted 12.5 Hz model (stage1.sh -> stage2.sh -> stage3.sh) reaches
 # streaming WER <= TARGET25_WER + TOL_WER.
 TOL_WER = 1.0  # TBD: human decides
 
@@ -59,7 +59,7 @@ PROXY_TRAIN_FLAGS = [
 # --------------------------------------------------------------- reference
 # Measured with research/evaluate.py on the full dev set (greedy).
 CEILING_WER = 4.31  # gipformer model.pt, no tokenizer, offline (measured 2026-12-09)
-TARGET25_WER = 7.82  # ../ASR/audiotok/exp_stage2 epoch 20 avg 5 (averaged model), streaming chunk 32 / left 256 (measured 2026-12-09)
+TARGET25_WER = 7.82  # ../ASR/audiotok/exp_stage2 (25 Hz causal stage = our stage 3) epoch 20 avg 5 (averaged model), streaming chunk 32 / left 256 (measured 2026-12-09)
 R25_PROXY_WER = None  # TBD: next agent (proxy recipe with --tokenizer-downsample 1)
 B0_WER = None  # TBD: next agent (median of 3 seeds of the default config)
 

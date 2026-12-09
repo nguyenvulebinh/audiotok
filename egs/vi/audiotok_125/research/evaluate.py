@@ -7,7 +7,8 @@ as one grep-able summary block.
 
 Modes:
   offline    (loop default) load --checkpoint (proxy-final.pt or any model.pt)
-  streaming  (TARGET25 and promoted full runs) average --exp-dir/--epoch/--avg
+  streaming  (TARGET25 and promoted stage3 runs, e.g. --exp-dir audiotok/exp_stage3)
+             average --exp-dir/--epoch/--avg
              and decode chunk by chunk with the streaming_decode.py path
 
 Run from egs/vi/audiotok_125 with PYTHONPATH=<icefall>:audiotok, e.g.

@@ -11,12 +11,12 @@ The indexes are the audio tokens (12.5 Hz with --tokenizer-downsample 2).
 Run from ``egs/vi/audiotok_125``::
 
     python3 audiotok/extract_tokens.py \\
-      --checkpoint audiotok/exp_stage2/epoch-10.pt \\
+      --checkpoint audiotok/exp_stage3/epoch-20.pt \\
       --bpe-model data/lang_bpe_2000/bpe.model \\
       --causal 1 --chunk-size 32 --left-context-frames 256 \\
       --use-audio-tokenizer 1 \\
       --cuts data/fbank/vi_cuts_test_s1.jsonl.gz \\
-      --output audiotok/exp_stage2/tokens_test.jsonl
+      --output audiotok/exp_stage3/tokens_test.jsonl
 """
 
 import argparse

@@ -325,7 +325,7 @@ def add_model_arguments(parser: argparse.ArgumentParser):
         type=str2bool,
         default=False,
         help="If True, insert AudioTokenizerBottleneck after the encoder. "
-        "Default False is a stock Zipformer. Stage 1 and Stage 2 both pass 1.",
+        "Default False is a stock Zipformer. Stages 1, 2 and 3 all pass 1.",
     )
 
     parser.add_argument(
@@ -374,7 +374,7 @@ def add_model_arguments(parser: argparse.ArgumentParser):
         type=int,
         default=64,
         help="Fixed left context of the post-quantizer conformer, in token frames "
-        "(64 at 12.5 Hz = 5.12 s). Kept the same in Stage 1 and Stage 2.",
+        "(64 at 12.5 Hz = 5.12 s). Kept the same in Stages 1, 2 and 3.",
     )
 
     parser.add_argument(
@@ -488,8 +488,9 @@ def get_parser():
         "--init-ckpt",
         type=str,
         default="",
-        help="Optional warm-start weights (Gipformer model.pt, or a Stage-1 "
-        "checkpoint for Stage 2). Loaded with strict=False, weights only, "
+        help="Optional warm-start weights (Gipformer model.pt for Stage 1, the "
+        "Stage-1 checkpoint for Stage 2, the Stage-2 checkpoint for Stage 3). "
+        "Loaded with strict=False, weights only, "
         "and only when this run is not already resuming from exp-dir. "
         "Unset trains from scratch.",
     )
@@ -500,7 +501,7 @@ def get_parser():
         default=False,
         help="Stage 1: freeze encoder_embed, encoder, decoder, joiner and the "
         "simple projections (eval mode) and train only audio_tokenizer. "
-        "Stage 2 omits this flag.",
+        "Stages 2 and 3 omit this flag.",
     )
 
     parser.add_argument(
