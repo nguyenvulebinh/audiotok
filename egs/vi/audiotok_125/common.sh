@@ -2,7 +2,9 @@
 # defaults and `. shared/parse_options.sh`. It expects these variables:
 #   RECIPE_DIR gpus world_size num_epochs start_epoch max_duration master_port
 #   exp_dir bpe_model tokenizer_downsample tokenizer_downsample_kernel
-#   tokenizer_left_context dry_run
+#   tokenizer_left_context dry_run code_dir extra
+# code_dir: the audiotok/ code to run (default audiotok; research jobs pass a
+# git snapshot). extra: flags appended to train.py (later flags win).
 
 ICEFALL_ROOT=$(cd "$RECIPE_DIR/../../.." && pwd)
 
@@ -45,7 +47,15 @@ if [ "${#gpu_ids[@]}" -ne "$world_size" ]; then
 fi
 
 cd "$RECIPE_DIR"
-export PYTHONPATH="${ICEFALL_ROOT}:${RECIPE_DIR}/audiotok${PYTHONPATH:+:$PYTHONPATH}"
+case "$code_dir" in
+  /*) ;;
+  *)  code_dir="$RECIPE_DIR/$code_dir" ;;
+esac
+if [ ! -f "$code_dir/train.py" ]; then
+  echo "train.py not found in --code-dir $code_dir" >&2
+  exit 1
+fi
+export PYTHONPATH="${ICEFALL_ROOT}:${code_dir}${PYTHONPATH:+:$PYTHONPATH}"
 export CUDA_VISIBLE_DEVICES="$gpus"
 
 TOKENIZER_FLAGS=(
@@ -73,8 +83,10 @@ print_header() {
 # run_train STAGE_FLAGS...: train.py with the shared flags plus the stage flags.
 # --dry-run 1 prints the command and exits without training.
 run_train() {
+  local extra_flags=()
+  read -r -a extra_flags <<< "$extra"
   local cmd=(
-    python3 audiotok/train.py
+    python3 "$code_dir/train.py"
     --world-size "$world_size"
     --num-epochs "$num_epochs"
     --start-epoch "$start_epoch"
@@ -85,6 +97,7 @@ run_train() {
     --max-duration "$max_duration"
     --master-port "$master_port"
     "$@"
+    ${extra_flags[@]+"${extra_flags[@]}"}
   )
   if [ "$dry_run" = "1" ]; then
     echo "dry-run:"

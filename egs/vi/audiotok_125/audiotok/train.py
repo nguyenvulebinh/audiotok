@@ -897,6 +897,36 @@ def apply_freeze_pretrained(model: Union[nn.Module, DDP]) -> None:
             p.requires_grad = False
 
 
+def map_noncausal_depthwise(state: Dict[str, Any], model: nn.Module) -> Tuple[Dict[str, Any], int]:
+    """Map non-causal depthwise convs (`...depthwise_conv.{weight,bias}`) onto the
+    causal ChunkCausalDepthwiseConv1d of a causal model: chunkwise_conv = the full
+    kernel, causal_conv and chunkwise_conv_scale = 0. The causal module then equals
+    the non-causal conv with full context (chunk -1) and the same conv zero-padded
+    at chunk edges otherwise. Without this, a causal model warm-started from a
+    non-causal checkpoint keeps randomly initialized convs (strict=False)."""
+    ref = model.state_dict()
+    out = dict(state)
+    n = 0
+    for k in list(state.keys()):
+        if not k.endswith("depthwise_conv.weight") or k in ref:
+            continue
+        p = k[: -len("weight")]
+        if p + "chunkwise_conv.weight" not in ref:
+            continue
+        if ref[p + "chunkwise_conv.weight"].shape != state[k].shape:
+            continue
+        out[p + "chunkwise_conv.weight"] = state[k]
+        if p + "bias" in state and p + "chunkwise_conv.bias" in ref:
+            out[p + "chunkwise_conv.bias"] = state[p + "bias"]
+        for sub in ("causal_conv.weight", "causal_conv.bias", "chunkwise_conv_scale"):
+            if p + sub in ref:
+                out[p + sub] = torch.zeros_like(ref[p + sub])
+        out.pop(k, None)
+        out.pop(p + "bias", None)
+        n += 1
+    return out, n
+
+
 def maybe_load_init_ckpt(params: AttributeDict, model: nn.Module, checkpoints) -> None:
     """Warm-start from --init-ckpt when this exp_dir has no resume checkpoint."""
     if checkpoints is not None or not params.init_ckpt:
@@ -910,6 +940,9 @@ def maybe_load_init_ckpt(params: AttributeDict, model: nn.Module, checkpoints) -
         state = checkpoint["model"]
     else:
         state = checkpoint
+    state, n_mapped = map_noncausal_depthwise(state, model)
+    if n_mapped:
+        logging.info(f"init-ckpt: mapped {n_mapped} non-causal depthwise convs onto causal ones")
     missing, unexpected = model.load_state_dict(state, strict=False)
     logging.info(f"init-ckpt missing keys ({len(missing)}): {missing}")
     logging.info(f"init-ckpt unexpected keys ({len(unexpected)}): {unexpected}")

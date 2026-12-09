@@ -28,6 +28,8 @@ tokenizer_downsample_kernel=2
 tokenizer_left_context=64
 init_ckpt="${HOME}/.cache/gipformer_ckpt/model.pt"
 dry_run=0
+code_dir="audiotok"
+extra=""
 
 help_message=$(cat <<EOF
 Stage 1: frozen gipformer (encoder, decoder, joiner), train the tokenizer only, non-causal.
@@ -44,6 +46,8 @@ Stage 1: frozen gipformer (encoder, decoder, joiner), train the tokenizer only, 
   --tokenizer-downsample-kernel  2 = non-overlapping, 4 = causal overlap + down_cache (default: $tokenizer_downsample_kernel)
   --tokenizer-left-context       post-quantizer conformer left context in tokens (default: $tokenizer_left_context)
   --init-ckpt      gipformer1.5 model.pt (default: $init_ckpt)
+  --code-dir       audiotok/ code to run, e.g. a git snapshot (default: $code_dir)
+  --extra          extra train.py flags, appended last (default: none)
   --dry-run        1 = print the train.py command and exit (default: $dry_run)
 EOF
 )

@@ -28,6 +28,8 @@ chunk_size="16,32,64,-1"
 left_context_frames="64,128,256,-1"
 from_scratch=0
 dry_run=0
+code_dir="audiotok"
+extra=""
 # Empty means "pick by mode" after option parsing; an explicit value always wins.
 exp_dir=""
 init_ckpt=""
@@ -56,6 +58,8 @@ Stage 3 (target): full fine-tune, causal, warm-start from Stage 2.
   --lr-batches     Eden batch scale (default: 15000, or 7500 with --from-scratch 1)
   --lr-epochs      Eden epoch scale (default: 6, or 3.5 with --from-scratch 1)
   --from-scratch   1 = random initialization instead of the Stage-2 warm start (default: $from_scratch)
+  --code-dir       audiotok/ code to run, e.g. a git snapshot (default: $code_dir)
+  --extra          extra train.py flags, appended last (default: none)
   --dry-run        1 = print the train.py command and exit (default: $dry_run)
 EOF
 )

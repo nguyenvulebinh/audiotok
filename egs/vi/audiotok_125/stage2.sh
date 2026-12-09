@@ -29,6 +29,8 @@ base_lr=0.0045
 lr_batches=15000
 lr_epochs=2
 dry_run=0
+code_dir="audiotok"
+extra=""
 
 help_message=$(cat <<EOF
 Stage 2: full fine-tune, non-causal, warm-start from Stage 1.
@@ -48,6 +50,8 @@ Stage 2: full fine-tune, non-causal, warm-start from Stage 1.
   --base-lr        (default: $base_lr)
   --lr-batches     Eden batch scale (default: $lr_batches)
   --lr-epochs      Eden epoch scale (default: $lr_epochs)
+  --code-dir       audiotok/ code to run, e.g. a git snapshot (default: $code_dir)
+  --extra          extra train.py flags, appended last (default: none)
   --dry-run        1 = print the train.py command and exit (default: $dry_run)
 EOF
 )

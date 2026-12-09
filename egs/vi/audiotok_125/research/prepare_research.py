@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Fixed constants and the dev set for the audiotok_125 autoresearch loop.
+"""Fixed constants and the dev set for the audiotok_125 autoresearch campaign.
 
-READ-ONLY for the research agent once "freeze proxy constants" is committed.
-Only the human (or the next agent during the one-time calibration in
-research/program.md) may change values marked TBD.
+READ-ONLY for the research agent once "freeze constants" is committed at the
+end of phase P0. During P0 the agent fills in the values marked TBD (see
+research/program.md, phase P0).
 
 Run from egs/vi/audiotok_125:
     python3 research/prepare_research.py          # writes research/data/dev.jsonl.gz
@@ -56,6 +56,66 @@ PROXY_TRAIN_FLAGS = [
     "--save-every-n", "1000000",
 ]
 
+# ------------------------------------------------------------- campaign
+# GPUs the scheduler may use. It never touches any other GPU.
+GPUS = [2, 3, 4, 5, 6, 7]
+# A pool GPU counts as free only with at least this much free memory
+# (other users' jobs may hold it).
+MIN_FREE_GB = 24
+CAMPAIGN_HOURS = 96
+# (name, start hour, end hour) relative to the campaign start in state/START.
+PHASES = [
+    ("P0", 0, 3),     # calibration
+    ("P1", 3, 26),    # L1 search, group A (+ L2 confirmations)
+    ("P2", 26, 40),   # L2 search, group C + Stage-2 ablation
+    ("P3", 40, 94),   # L3 shortened full chains
+    ("WRAP", 94, 96),  # REPORT.md, no new submissions
+]
+
+# ------------------------------------------------------------- level 2
+# Short causal proxy: init from an L1 proxy-final.pt, nothing frozen, causal.
+L2_BATCHES = 3000  # TBD: calibrated in P0 (L2 trains ~45 min)
+L2_S2_BATCHES = 1500  # TBD: non-causal full fine-tune batches for l2_mode=s1s2s3
+L2_MAX_DURATION = 600
+L2_TIMEOUT_MIN = 120  # TBD: calibrated in P0 (2.5 x B0-L2 total minutes)
+L2_CHUNK_SIZE = "16,32,64,-1"
+L2_LEFT_CONTEXT_FRAMES = "64,128,256,-1"
+L2_NOISE_MARGIN = None  # TBD: max(0.2, 2 * std(B0-L2 dev_wer over 2 seeds)) in P0
+B0_L2_WER = None  # TBD: mean of the B0-L2 seeds in P0
+L2_TRAIN_FLAGS = [
+    "--world-size", "1",
+    "--num-epochs", "100",
+    "--start-epoch", "1",
+    "--use-audio-tokenizer", "1",
+    "--use-bf16", "1",
+    "--bpe-model", "data/lang_bpe_2000/bpe.model",
+    "--max-duration", str(L2_MAX_DURATION),
+    "--tensorboard", "0",
+    "--save-every-n", "1000000",
+    "--lr-batches", "15000",
+    "--lr-epochs", "6",
+]
+# L2 learning rate (job param base_lr, submit.py --l2-lr); same as stage2/3.sh.
+L2_BASE_LR = 0.0045
+
+# Streaming evaluation setting shared by L2, L3 and TARGET25.
+EVAL_CHUNK_SIZE = 32
+EVAL_LEFT_CONTEXT_FRAMES = 256
+
+# ------------------------------------------------------------- level 3
+# Shortened full chain stage1.sh -> stage2.sh -> stage3.sh on L3_GPUS GPUs.
+L3_GPUS = 3
+L3_S1_EPOCHS = 3
+L3_S2_EPOCHS = 2  # 0 skips Stage 2 (if the P2 ablation says it is not needed)
+L3_S3_EPOCHS = 8
+L3_EVAL_EPOCHS = [4, 6, 8]
+L3_TIMEOUT_HOURS = 60
+# TARGET25 at matched Stage-3 epochs: ../ASR/audiotok/exp_stage2 evaluated in
+# streaming mode with avg = min(3, epoch - 1), averaged model.
+TARGET25_CURVE = {}  # TBD: filled in P0, e.g. {4: x, 6: y, 8: z, 10: w, 20: v}
+
+EVAL_TIMEOUT_MIN = 60
+
 # --------------------------------------------------------------- reference
 # Measured with research/evaluate.py on the full dev set (greedy).
 CEILING_WER = 4.31  # gipformer model.pt, no tokenizer, offline (measured 2026-12-09)
@@ -83,6 +143,10 @@ def bitrate_bps(codebook_size: int, token_rate_hz: float = TOKEN_RATE_HZ) -> flo
     import math
 
     return token_rate_hz * math.log2(codebook_size)
+
+
+def l3_avg(epoch: int) -> int:
+    return max(1, min(3, epoch - 1))
 
 
 def show() -> None:

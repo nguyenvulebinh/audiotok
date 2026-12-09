@@ -48,6 +48,17 @@ section for the file-by-file summary. In short:
    not `--bpe-model` as the old ../ASR README says.
 4. gipformer `model.pt` ships a `ctc_output.*` head the transducer model does not
    use; loaders tolerate exactly those unexpected keys.
+5. **Causal warm start dropped all depthwise convs.** The causal Zipformer uses
+   `ChunkCausalDepthwiseConv1d` (`causal_conv`, `chunkwise_conv`,
+   `chunkwise_conv_scale`) while the non-causal one has a plain
+   `depthwise_conv`. With `--init-ckpt ... strict=False`, every causal stage that
+   starts from a non-causal checkpoint left 32 convs randomly initialized (the
+   25 Hz `../ASR` stage2 log shows 160 missing / 64 unexpected keys; that is how
+   TARGET25 was trained). `train.py` now maps them (`map_noncausal_depthwise`:
+   chunkwise_conv = full kernel, causal parts = 0; exact with full context,
+   verified max |diff| = 0.0). This matters a lot for the short L2 proxy; in L3
+   it is applied to both the best config and B0-full, but it gives our L3 an
+   early-epoch advantage over the TARGET25_CURVE (keep that in mind).
 
 ## Verified commands and outputs (no training, GPU 1 only)
 
@@ -95,8 +106,9 @@ export PYTHONPATH=$(cd ../../.. && pwd):$PWD/audiotok
 
 - `research/config.sh` is exactly B0: `--tokenizer-downsample 2
   --tokenizer-downsample-kernel 2 --tokenizer-left-context 64
-  --tokenizer-num-layers 2 --tokenizer-heads 8 --fsq-levels 8,5,5,5
-  --base-lr 0.045`, `GPU=1`.
+  --tokenizer-num-layers 2 --tokenizer-heads 8 --fsq-levels 8,5,5,5`
+  (L1 uses train.py's default `--base-lr 0.045`; `--base-lr` is kept out of
+  EXTRA_FLAGS so it cannot override the L2/L3 full fine-tune rate 0.0045).
 - Proxy recipe (`PROXY_TRAIN_FLAGS`): Stage-1 style, `--freeze-pretrained 1
   --causal 0 --world-size 1 --use-bf16 1 --max-duration 600`, init gipformer
   `model.pt`, seed 42, stop after `PROXY_BATCHES`.
@@ -104,30 +116,42 @@ export PYTHONPATH=$(cd ../../.. && pwd):$PWD/audiotok
   final full-pipeline 12.5 Hz model must reach streaming WER <= TARGET25 (7.82)
   + TOL_WER. Never compare proxy numbers with TARGET25 directly.
 
-## Open items (TBD)
+## Autonomous campaign (4 days, GPUs 2-7)
 
-- `PROXY_BATCHES` (placeholder 3000) and `PROXY_TIMEOUT_MIN` (placeholder 90):
-  calibrate so a B0 run trains ~30 min.
-- `NOISE_MARGIN_WER` (None; the loop must not start while None): from B0 seeds
-  42 / 43 / 44.
-- `B0_WER` and `R25_PROXY_WER` rows (trained by the next agent).
-- `TOL_WER` (placeholder 1.0): the human confirms.
-- GPU: GPU 1 had only ~4.3 GB free (44.7 / 49.1 GB used by another process)
-  during this task. Evaluation fits; a proxy training run needs ~20 GB or more.
-  Re-check `nvidia-smi -i 1`; if it is still busy, ask the human for a GPU and
-  set it in `research/config.sh`.
+The research loop runs without a human: an always-on scheduler keeps GPUs 2-7
+busy, and cron wakes a headless cursor-agent every 20 min to record results,
+apply the keep/discard rules and queue the next experiments. Everything the
+agent needs is in [`program.md`](program.md).
 
-## First steps for the next agent
+- Start (the only human step, when GPUs 2-7 are free):
+  `bash research/start_campaign.sh [--tag dec10]`. It checks prerequisites,
+  creates branch `autoresearch/<tag>`, writes `research/state/START`
+  (deadline = start + 96 h), installs the cron line and runs the first wake.
+- Watch: `python3 research/status.py`, `research/state/STATE.md`,
+  `research/state/JOURNAL.md`, `research/results.tsv`,
+  `research/state/agent_logs/`, `research/state/scheduler.log`,
+  `research/state/BLOCKED.md` (only if something is stuck), and
+  `research/REPORT.md` at the end.
+- Stop: `bash research/stop_campaign.sh` (no new jobs or ticks; running jobs
+  finish). Resume: `rm research/state/STOP && bash research/install_cron.sh`.
+- Phases: P0 calibration (0-3 h) -> P1 L1 search (3-26 h) -> P2 L2 search and
+  Stage-2 ablation (26-40 h) -> P3 shortened L3 chains, best vs B0 (40-94 h)
+  -> WRAP report (94-96 h).
+- Pieces: `submit.py` (queue a job), `scheduler.py` (GPU pool, priorities,
+  timeouts), `run_job.sh` (L1 / L2 / L3 / EVAL / NOOP on a git snapshot of the
+  job's commit), `record.py` (results.tsv row), `status.py` (digest and
+  wake decision), `wake.sh` (cron target), `campaign.py` (shared helpers),
+  `templates/STATE.md`.
 
-1. Environment lines above, `bash prepare.sh`, `CUDA_VISIBLE_DEVICES=1 python3
-   research/smoke_test.py`, `bash research/run_experiment.sh --dry-run`.
-2. Follow program.md Setup 1-7: create `autoresearch/<tag>`, calibrate (B0 x 3
-   seeds, R25-proxy), freeze constants with a commit, append B0 / R25-proxy rows,
-   confirm with the human, start the loop.
-3. A short first probe is useful before the 30-min calibration:
-   `bash research/run_experiment.sh --batches 200 --run-id probe-200` (checks
-   that training, `proxy-final.pt` and the summary block work on the chosen GPU,
-   and gives a batches-per-minute estimate).
+## Open items (TBD, filled by the agent in P0)
+
+- `PROXY_BATCHES`, `PROXY_TIMEOUT_MIN`, `NOISE_MARGIN_WER`, `B0_WER`,
+  `R25_PROXY_WER`, `L2_BATCHES`, `L2_S2_BATCHES`, `L2_TIMEOUT_MIN`,
+  `L2_NOISE_MARGIN`, `B0_L2_WER`, `TARGET25_CURVE`, possibly `L3_S3_EPOCHS`.
+- `TOL_WER` (placeholder 1.0): the human confirms; it is only used after the
+  campaign.
+- GPUs 2-7 were fully used by other jobs (~45 GB each) when this was written;
+  the scheduler only starts jobs on GPUs with >= 24 GB free.
 
 ## Known limits
 

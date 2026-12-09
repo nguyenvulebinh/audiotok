@@ -60,8 +60,11 @@ flowchart LR
   rounded (checkpoint averaging turns 5 into 4.9999962, which silently breaks
   the odd/even grid offset in the 25 Hz recipe too).
 - `audiotok/train.py`: `--tokenizer-downsample`, `--tokenizer-downsample-kernel`,
-  `--tokenizer-left-context 64`, chunk-size validation, and the proxy budget
-  `--max-train-batches` / `--max-train-minutes` (save `exp-dir/proxy-final.pt`, exit).
+  `--tokenizer-left-context 64`, chunk-size validation, the proxy budget
+  `--max-train-batches` / `--max-train-minutes` (save `exp-dir/proxy-final.pt`, exit),
+  and `map_noncausal_depthwise`: a causal model warm-started from a non-causal
+  checkpoint (stage3 from stage2, L2 from L1) gets its depthwise convs mapped
+  instead of left random (the 25 Hz recipe loses all 32 of them).
 - `audiotok/extract_tokens.py`: token lengths, trims the streaming tail padding.
 - `audiotok/verify_tokens.py`: correctness for ds1 / ds2-k2 / ds2-k4 / the CLI
   config, token-length stats, `--device`.
@@ -120,13 +123,22 @@ python3 audiotok/export-onnx-streaming.py --exp-dir audiotok/exp_stage3 --epoch 
   --causal 1 --chunk-size 32 --left-context-frames 256
 ```
 
-## Research (autoresearch loop)
+## Research (autonomous campaign)
 
-[`research/`](research/) is an autoresearch-style harness: a fixed proxy budget
-(Stage-1 style, frozen gipformer), a fixed evaluation (`research/evaluate.py`,
-full `test_s1` greedy WER plus gates), one metric (`dev_wer`), and a git
-keep/discard loop driven by [`research/program.md`](research/program.md).
-Start with [`research/HANDOFF.md`](research/HANDOFF.md).
+[`research/`](research/) is an autoresearch-style harness run as a 4-day
+autonomous campaign on GPUs 2-7: fixed budgets and a fixed evaluation
+(`research/evaluate.py`, full `test_s1` greedy WER plus gates) at three levels
+(L1 frozen Stage-1 proxy, L2 short causal proxy, L3 shortened full chain), a git
+keep/discard loop, an always-on job scheduler, and a cron-triggered headless
+cursor-agent that wakes every 20 min. The agent's instructions are
+[`research/program.md`](research/program.md); start with
+[`research/HANDOFF.md`](research/HANDOFF.md).
+
+```bash
+bash research/start_campaign.sh --tag dec10   # start (when GPUs 2-7 are free)
+python3 research/status.py                    # digest: phase, GPUs, queue, results
+bash research/stop_campaign.sh                # stop (running jobs finish)
+```
 
 Reference results on test_s1 (760 utts, greedy):
 

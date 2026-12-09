@@ -6,10 +6,15 @@ test_s1, precomputed fbank) plus token statistics and the loop's gates, printed
 as one grep-able summary block.
 
 Modes:
-  offline    (loop default) load --checkpoint (proxy-final.pt or any model.pt)
-  streaming  (TARGET25 and promoted stage3 runs, e.g. --exp-dir audiotok/exp_stage3)
-             average --exp-dir/--epoch/--avg
-             and decode chunk by chunk with the streaming_decode.py path
+  offline    (L1) load --checkpoint (proxy-final.pt or any model.pt)
+  streaming  (L2, L3, TARGET25) load --checkpoint, or average
+             --exp-dir/--epoch/--avg, and decode chunk by chunk with the
+             streaming_decode.py path
+
+The model code comes from $AUDIOTOK_CODE_DIR (a job's code snapshot) if set,
+else from audiotok/ next to this file. --level picks the reference used for the
+progress line: L1 gap_closed vs B0/R25-proxy, L2 delta_vs_b0 vs B0_L2_WER,
+L3/EVAL delta_vs_target25 vs TARGET25_CURVE[epoch].
 
 Run from egs/vi/audiotok_125 with PYTHONPATH=<icefall>:audiotok, e.g.
   python3 research/evaluate.py --checkpoint research/runs/<commit>/proxy-final.pt <EXTRA_FLAGS>
@@ -21,6 +26,7 @@ Run from egs/vi/audiotok_125 with PYTHONPATH=<icefall>:audiotok, e.g.
 import argparse
 import logging
 import math
+import os
 import subprocess
 import sys
 import time
@@ -29,7 +35,8 @@ from pathlib import Path
 
 RESEARCH_DIR = Path(__file__).resolve().parent
 RECIPE_DIR = RESEARCH_DIR.parent
-sys.path.insert(0, str(RECIPE_DIR / "audiotok"))
+CODE_DIR = os.environ.get("AUDIOTOK_CODE_DIR", str(RECIPE_DIR / "audiotok"))
+sys.path.insert(0, CODE_DIR)
 sys.path.insert(0, str(RESEARCH_DIR))
 
 import kaldialign  # noqa: E402
@@ -45,7 +52,10 @@ from icefall.checkpoint import (  # noqa: E402
 )
 from icefall.utils import AttributeDict, str2bool  # noqa: E402
 
-RESULTS_HEADER = "commit\tdev_wer\tgap_closed\tbitrate_bps\tperplexity\tmemory_gb\tstatus\tdescription"
+RESULTS_HEADER = (
+    "job\tlevel\tcommit\tparent\tdev_wer\tgap_closed\tbitrate_bps\tperplexity"
+    "\tmemory_gb\tstatus\tdescription"
+)
 
 
 def get_parser():
@@ -75,6 +85,9 @@ def get_parser():
                         help="Append a row to research/results.tsv.")
     parser.add_argument("--status", type=str, default="reference")
     parser.add_argument("--description", type=str, default="")
+    parser.add_argument("--level", choices=["L1", "L2", "L3", "EVAL", "REF"], default="L1")
+    parser.add_argument("--parent", type=str, default="-")
+    parser.add_argument("--commit", type=str, default="", help="Defaults to git HEAD.")
     parser.add_argument("--summary-file", type=str, default="",
                         help="Also write the summary block to this file.")
     add_model_arguments(parser)
@@ -104,8 +117,13 @@ def build_model(params: AttributeDict, sp: spm.SentencePieceProcessor):
 
 
 def load_offline(model, path: str) -> dict:
+    from train import map_noncausal_depthwise
+
     ckpt = torch.load(path, map_location="cpu", weights_only=False)
     state = ckpt["model"] if isinstance(ckpt, dict) and "model" in ckpt else ckpt
+    state, n_mapped = map_noncausal_depthwise(state, model)
+    if n_mapped:
+        logging.info(f"mapped {n_mapped} non-causal depthwise convs onto the causal model")
     missing, unexpected = model.load_state_dict(state, strict=False)
     bad_missing = [k for k in missing if not k.startswith("audio_tokenizer.")]
     # gipformer model.pt also ships a CTC head the transducer-only model does not use.
@@ -291,8 +309,8 @@ def main():
 
     if params.mode == "streaming":
         params.causal = True
-        if not params.exp_dir:
-            raise SystemExit("--mode streaming requires --exp-dir")
+        if not params.exp_dir and not params.checkpoint:
+            raise SystemExit("--mode streaming requires --exp-dir or --checkpoint")
     elif not params.checkpoint:
         raise SystemExit("--mode offline requires --checkpoint")
 
@@ -303,7 +321,7 @@ def main():
     model = build_model(params, sp)
 
     ckpt_meta = {}
-    if params.mode == "offline":
+    if params.checkpoint:
         ckpt_meta = load_offline(model, params.checkpoint)
         model.to(device)
     else:
@@ -359,10 +377,22 @@ def main():
                   "utilization": "n/a"})
         gate_fail.append("no tokenizer")
 
-    if C.B0_WER is not None and C.R25_PROXY_WER is not None and C.B0_WER != C.R25_PROXY_WER:
-        s["gap_closed"] = f"{(C.B0_WER - dev_wer) / (C.B0_WER - C.R25_PROXY_WER):.3f}"
-    else:
-        s["gap_closed"] = "n/a"
+    s["level"] = params.level
+    s["gap_closed"] = "n/a"
+    margin = C.NOISE_MARGIN_WER
+    if params.level == "L1":
+        if C.B0_WER is not None and C.R25_PROXY_WER is not None and C.B0_WER != C.R25_PROXY_WER:
+            s["gap_closed"] = f"{(C.B0_WER - dev_wer) / (C.B0_WER - C.R25_PROXY_WER):.3f}"
+    elif params.level == "L2":
+        margin = C.L2_NOISE_MARGIN
+        if C.B0_L2_WER is not None:
+            s["delta_vs_b0"] = f"{C.B0_L2_WER - dev_wer:+.2f}"
+    elif params.level in ("L3", "EVAL") and not params.checkpoint:
+        s["epoch"] = str(params.epoch)
+        t = C.TARGET25_CURVE.get(params.epoch)
+        if t is not None:
+            s["target25_at_epoch"] = f"{t:.2f}"
+            s["delta_vs_target25"] = f"{dev_wer - t:+.2f}"
     if "loss_finite" in ckpt_meta:
         s["train_loss"] = f"{ckpt_meta['train_loss']:.4f}"
         s["train_batches"] = str(ckpt_meta["batch_idx_train"])
@@ -377,7 +407,7 @@ def main():
         )
     s["eval_seconds"] = f"{time.time() - t0:.0f}"
     s["eval_device"] = str(device)
-    s["noise_margin"] = "uncalibrated" if C.NOISE_MARGIN_WER is None else f"{C.NOISE_MARGIN_WER:.2f}"
+    s["noise_margin"] = "uncalibrated" if margin is None else f"{margin:.2f}"
     if params.max_utts:
         s["note"] = f"smoke test on {n_utts} utts, not the metric"
     s["gates"] = "skipped" if params.skip_gates else ("pass" if not gate_fail else "fail: " + "; ".join(gate_fail))
@@ -395,8 +425,9 @@ def main():
             tsv.write_text(RESULTS_HEADER + "\n")
         mem_gb = float(s["peak_vram_mb"]) / 1024 if s["peak_vram_mb"] not in ("n/a",) else 0.0
         desc = params.description or s["name"]
-        row = [git_commit() if not params.name else params.name, s["dev_wer"], s["gap_closed"],
-               s["bitrate_bps"], s["perplexity"], f"{mem_gb:.1f}", params.status, desc]
+        row = [params.name or git_commit(), params.level, params.commit or git_commit(),
+               params.parent, s["dev_wer"], s["gap_closed"], s["bitrate_bps"],
+               s["perplexity"], f"{mem_gb:.1f}", params.status, desc]
         with open(tsv, "a") as f:
             f.write("\t".join(row) + "\n")
         logging.info(f"recorded row in {tsv}")
