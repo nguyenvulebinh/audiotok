@@ -8,14 +8,7 @@
 
 ICEFALL_ROOT=$(cd "$RECIPE_DIR/../../.." && pwd)
 
-if ! python3 -c "import torch" >/dev/null 2>&1; then
-  # conda's activate hooks read unset variables (e.g. PYTHONPATH), so relax -u.
-  set +u
-  # shellcheck disable=SC1091
-  source "${HOME}/miniconda3/etc/profile.d/conda.sh"
-  conda activate audiotok
-  set -u
-fi
+source "$RECIPE_DIR/research/env.sh"
 
 # resolve_ckpt PATH HINT: sets INIT_CKPT_PATH (relative paths are taken from the
 # recipe dir). A missing file is an error, or only a warning with --dry-run 1.

@@ -178,6 +178,12 @@ def pid_alive(pid: int) -> bool:
     return True
 
 
+def mem_need_gb(job: dict) -> float:
+    if job.get("mem_gb"):
+        return float(job["mem_gb"])
+    return float(C.GPU_MEM_NEED_GB.get(job["kind"], 12))
+
+
 def timeout_minutes(job: dict) -> float:
     kind = job["kind"]
     if job.get("timeout_min"):

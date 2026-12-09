@@ -59,9 +59,16 @@ PROXY_TRAIN_FLAGS = [
 # ------------------------------------------------------------- campaign
 # GPUs the scheduler may use. It never touches any other GPU.
 GPUS = [2, 3, 4, 5, 6, 7]
-# A pool GPU counts as free only with at least this much free memory
-# (other users' jobs may hold it).
-MIN_FREE_GB = 24
+# Other users' jobs (e.g. vLLM servers) come and go on these GPUs. A job starts
+# on a GPU only if nvidia-smi shows at least GPU_MEM_NEED_GB[kind] +
+# GPU_MEM_MARGIN_GB free there (one campaign job per GPU). P0 may adjust the
+# needs from the measured peak_vram_mb (peak + ~20%).
+GPU_MEM_NEED_GB = {"L1": 12, "L2": 20, "L3": 25, "EVAL": 4, "NOOP": 0}
+GPU_MEM_MARGIN_GB = 2
+# A job that dies of CUDA OOM (or without an exit code) is requeued automatically
+# up to this many times; the GPU it died on is skipped for GPU_COOLDOWN_MIN.
+MAX_OOM_RETRIES = 3
+GPU_COOLDOWN_MIN = 10
 CAMPAIGN_HOURS = 96
 # (name, start hour, end hour) relative to the campaign start in state/START.
 PHASES = [

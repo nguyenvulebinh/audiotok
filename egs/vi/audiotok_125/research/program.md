@@ -279,8 +279,18 @@ arguments need defaults; flags only exist for what train.py already exposes:
   `--max-duration` (budgets are fixed).
 - Timeout (exit 124): `crash` with note "timeout"; if it happens to B0-like
   configs, the GPU was probably shared; note it and resubmit once.
-- GPUs busy with other users' jobs (status.py `busy-external`): the scheduler
-  waits; do not resubmit or cancel; note it in STATE.md.
+- GPUs shared with other users' jobs (e.g. vLLM servers that move between GPUs):
+  the scheduler starts a job only where `GPU_MEM_NEED_GB[kind] +
+  GPU_MEM_MARGIN_GB` is free, backfills smaller jobs when a big one is blocked
+  by other users' memory, and requeues a job that dies of CUDA OOM (or without
+  an exit code) up to MAX_OOM_RETRIES times, cooling that GPU down for
+  GPU_COOLDOWN_MIN. You never see those retries as failures. A job in failed/
+  with note "oom retries exhausted" is recorded as `crash` with description
+  "GPU contention" and resubmitted once later (it is not evidence against the
+  idea). Do not resubmit or cancel jobs just because GPUs show
+  `busy-external`; note it in STATE.md.
+- In P0, set `GPU_MEM_NEED_GB` for L1/L2 from the probes' `peak_vram_mb`
+  (peak * 1.2, rounded up, in GB) so small jobs fit next to other users' jobs.
 - Scheduler not running in status.py: wake.sh restarts it each tick; if it keeps
   dying, read research/state/scheduler.log and write BLOCKED.md.
 - A pending job you no longer want: delete its JSON from queue/pending/ and

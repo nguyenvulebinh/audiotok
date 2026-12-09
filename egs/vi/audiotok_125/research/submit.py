@@ -57,8 +57,11 @@ def get_parser():
     p.add_argument("--eval-flags", default="")
     p.add_argument("--seconds", type=int, default=5, help="NOOP sleep.")
     p.add_argument("--exit-code", type=int, default=0, help="NOOP exit code.")
+    p.add_argument("--message", default="", help="NOOP: line printed to run.log (tests).")
     p.add_argument("--timeout-min", type=float, default=0.0)
     p.add_argument("--gpus", type=int, default=0, help="Override GPUs needed.")
+    p.add_argument("--mem-gb", type=float, default=0.0,
+                   help="Override GPU memory needed per GPU (default GPU_MEM_NEED_GB[kind]).")
     p.add_argument("--skip-gates", action="store_true", help="Reference jobs only.")
     p.add_argument("--no-tag", action="store_true")
     p.add_argument("--out", default="", help="Write the job JSON here instead of the queue.")
@@ -143,7 +146,7 @@ def main():
         params.update(exp_dir=a.eval_exp_dir, epochs=[int(e) for e in a.eval_epochs.split(",")],
                       eval_flags=a.eval_flags)
     elif a.kind == "NOOP":
-        params.update(seconds=a.seconds, exit_code=a.exit_code)
+        params.update(seconds=a.seconds, exit_code=a.exit_code, message=a.message)
 
     sha = "" if a.kind == "NOOP" else resolve_sha(a.sha)
     job_id = K.next_job_id(a.kind, a.desc)
@@ -161,6 +164,7 @@ def main():
         "params": params,
         "skip_gates": a.skip_gates,
         "timeout_min": a.timeout_min,
+        "mem_gb": a.mem_gb,
         "created": time.time(),
     }
     if sha and not a.no_tag:

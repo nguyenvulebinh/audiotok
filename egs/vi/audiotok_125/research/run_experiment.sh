@@ -33,13 +33,7 @@ done
 
 # shellcheck disable=SC1091
 source research/config.sh
-if ! python3 -c "import torch, k2, lhotse" >/dev/null 2>&1; then
-  set +u
-  # shellcheck disable=SC1091
-  source "${HOME}/miniconda3/etc/profile.d/conda.sh"
-  conda activate audiotok
-  set -u
-fi
+source "$RECIPE_DIR/research/env.sh"
 export PYTHONPATH="${ICEFALL_ROOT}:${RECIPE_DIR}/audiotok${PYTHONPATH:+:$PYTHONPATH}"
 export CUDA_VISIBLE_DEVICES="$GPU"
 

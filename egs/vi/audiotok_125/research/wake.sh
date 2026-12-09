@@ -19,7 +19,6 @@ set -uo pipefail
 RECIPE_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 ICEFALL_ROOT=$(cd "$RECIPE_DIR/../../.." && pwd)
 cd "$RECIPE_DIR"
-export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:${PATH:-}"
 
 dry=0
 force=0
@@ -35,13 +34,7 @@ STATE=${AUDIOTOK125_STATE_DIR:-$RECIPE_DIR/research/state}
 mkdir -p "$STATE/agent_logs"
 log() { echo "$(date '+%F %T') wake: $*"; }
 
-if ! python3 -c "import torch, k2, lhotse" >/dev/null 2>&1; then
-  set +u
-  # shellcheck disable=SC1091
-  source "${HOME}/miniconda3/etc/profile.d/conda.sh"
-  conda activate audiotok
-  set -u
-fi
+source "$RECIPE_DIR/research/env.sh"
 export PYTHONPATH="${ICEFALL_ROOT}:${RECIPE_DIR}/audiotok"
 AGENT_MODEL=""
 # shellcheck disable=SC1091

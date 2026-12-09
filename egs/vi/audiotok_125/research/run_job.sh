@@ -29,13 +29,7 @@ job_json=$(readlink -f "$1")
 dry=0
 if [ "${2:-}" = "--dry-run" ]; then dry=1; fi
 
-if ! python3 -c "import torch, k2, lhotse" >/dev/null 2>&1; then
-  set +u
-  # shellcheck disable=SC1091
-  source "${HOME}/miniconda3/etc/profile.d/conda.sh"
-  conda activate audiotok
-  set -u
-fi
+source "$RECIPE_DIR/research/env.sh"
 
 jf() {
   python3 - "$job_json" "$1" <<'EOF'
@@ -196,6 +190,8 @@ case "$kind" in
 
   NOOP)
     run sleep "$(jf params.seconds)"
+    msg=$(jf params.message)
+    if [ -n "$msg" ]; then echo "$msg"; fi
     if [ $dry -eq 0 ]; then printf -- "---\nname: %s\ndev_wer: 0.00\ngates: skipped\n" "$id" > "$run_dir/summary.txt"; fi
     exit "$(jf params.exit_code)"
     ;;

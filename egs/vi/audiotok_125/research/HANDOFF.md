@@ -151,7 +151,16 @@ agent needs is in [`program.md`](program.md).
 - `TOL_WER` (placeholder 1.0): the human confirms; it is only used after the
   campaign.
 - GPUs 2-7 were fully used by other jobs (~45 GB each) when this was written;
-  the scheduler only starts jobs on GPUs with >= 24 GB free.
+  the scheduler starts a job only where its memory need (GPU_MEM_NEED_GB per
+  kind + 2 GB) is free, backfills around other users' jobs, and requeues jobs
+  that die of CUDA OOM (up to 3 times, 10 min cooldown on that GPU).
+- Another user (`fretkow…`) runs vLLM servers (2 x TP=2, 26.8 GB per GPU) that
+  move between GPUs 2-7. With 22 GB left, L1 and EVAL jobs fit next to them;
+  L2/L3 wait for a clean GPU unless P0 lowers their memory need.
+- Every script pins the `audiotok` env through `research/env.sh` (the env's
+  bin/ first on PATH; fails loudly if torch/k2/lhotse/kaldialign are missing).
+  The first start failed because wake.sh put /usr/bin first and `conda
+  activate` was a no-op, so jobs ran on the system Python.
 
 ## Known limits
 

@@ -117,10 +117,12 @@ def digest() -> str:
         for k, v in gj.get("gpus", {}).items():
             if v.get("job"):
                 parts.append(f"{k}:{v['job']}")
+            elif v.get("cooling_until") and v["cooling_until"] > now:
+                parts.append(f"{k}:cooling({(v['cooling_until'] - now) / 60:.0f}min)")
             elif v.get("external_busy"):
                 parts.append(f"{k}:busy-external({v.get('free_gb')}GB free)")
             else:
-                parts.append(f"{k}:free")
+                parts.append(f"{k}:free({v.get('free_gb')}GB)")
         L.append("gpus: " + "  ".join(parts))
     counts = {s: len(K.jobs(s)) for s in K.QUEUE_STATES}
     L.append("queue: " + ", ".join(f"{s} {n}" for s, n in counts.items()))
@@ -128,7 +130,8 @@ def digest() -> str:
         mins = (now - j.get("started", now)) / 60
         L.append(f"  running {j['id']} {j['kind']} gpus={j.get('gpus_assigned')} {mins:.0f}/{K.timeout_minutes(j):.0f} min  {j.get('desc', '')}")
     for j in sorted(K.jobs("pending"), key=lambda j: (-int(j.get("priority", 0)), j.get("created", 0))):
-        L.append(f"  pending {j['id']} {j['kind']} prio={j.get('priority', 0)}  {j.get('desc', '')}")
+        retry = f" oom-retries={j['oom_retries']}" if j.get("oom_retries") else ""
+        L.append(f"  pending {j['id']} {j['kind']} prio={j.get('priority', 0)} needs {K.mem_need_gb(j):.0f}GB{retry}  {j.get('desc', '')}")
     u = unrecorded()
     L.append(f"unrecorded finished jobs: {len(u)}" + (" (record each in results.tsv)" if u else ""))
     for j in u:

@@ -12,7 +12,6 @@ set -euo pipefail
 RECIPE_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 ICEFALL_ROOT=$(cd "$RECIPE_DIR/../../.." && pwd)
 cd "$RECIPE_DIR"
-export PATH="$HOME/.local/bin:$PATH"
 
 tag=$(date +%b%d | tr '[:upper:]' '[:lower:]')
 cron=1
@@ -28,13 +27,7 @@ done
 STATE="$RECIPE_DIR/research/state"
 branch="autoresearch/$tag"
 
-if ! python3 -c "import torch, k2, lhotse" >/dev/null 2>&1; then
-  set +u
-  # shellcheck disable=SC1091
-  source "${HOME}/miniconda3/etc/profile.d/conda.sh"
-  conda activate audiotok
-  set -u
-fi
+source "$RECIPE_DIR/research/env.sh"
 export PYTHONPATH="${ICEFALL_ROOT}:${RECIPE_DIR}/audiotok"
 
 fail() { echo "start_campaign: $*" >&2; exit 1; }
