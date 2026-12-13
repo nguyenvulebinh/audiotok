@@ -2,13 +2,20 @@
 # defaults and `. shared/parse_options.sh`. It expects these variables:
 #   RECIPE_DIR gpus world_size num_epochs start_epoch max_duration master_port
 #   exp_dir bpe_model tokenizer_downsample tokenizer_downsample_kernel
-#   tokenizer_left_context dry_run code_dir extra
-# code_dir: the audiotok/ code to run (default audiotok; research jobs pass a
-# git snapshot). extra: flags appended to train.py (later flags win).
+#   tokenizer_left_context fsq_levels tokenizer_num_layers tokenizer_heads
+#   dry_run code_dir extra
+# code_dir: the audiotok/ code to run (default audiotok). extra: flags appended
+# to train.py (later flags win).
 
 ICEFALL_ROOT=$(cd "$RECIPE_DIR/../../.." && pwd)
 
-source "$RECIPE_DIR/research/env.sh"
+# Use the current Python when it already has torch. Otherwise activate the
+# audiotok conda env, same as egs/vi/ASR.
+if ! python3 -c "import torch" >/dev/null 2>&1; then
+  # shellcheck disable=SC1091
+  source "${HOME}/miniconda3/etc/profile.d/conda.sh"
+  conda activate audiotok
+fi
 
 # resolve_ckpt PATH HINT: sets INIT_CKPT_PATH (relative paths are taken from the
 # recipe dir). A missing file is an error, or only a warning with --dry-run 1.
@@ -56,6 +63,9 @@ TOKENIZER_FLAGS=(
   --tokenizer-downsample "$tokenizer_downsample"
   --tokenizer-downsample-kernel "$tokenizer_downsample_kernel"
   --tokenizer-left-context "$tokenizer_left_context"
+  --fsq-levels "$fsq_levels"
+  --tokenizer-num-layers "$tokenizer_num_layers"
+  --tokenizer-heads "$tokenizer_heads"
 )
 
 # print_header NAME [extra lines...]
@@ -65,7 +75,7 @@ print_header() {
   echo "  cwd:        $RECIPE_DIR"
   echo "  gpus:       $CUDA_VISIBLE_DEVICES  (world-size $world_size)"
   echo "  exp-dir:    $exp_dir"
-  echo "  tokenizer:  downsample $tokenizer_downsample  kernel $tokenizer_downsample_kernel  left-context $tokenizer_left_context  (token rate $(python3 -c "print(25 / $tokenizer_downsample)") Hz)"
+  echo "  tokenizer:  downsample $tokenizer_downsample  kernel $tokenizer_downsample_kernel  left-context $tokenizer_left_context  layers $tokenizer_num_layers  heads $tokenizer_heads  fsq-levels $fsq_levels  (token rate $(python3 -c "print(25 / $tokenizer_downsample)") Hz)"
   echo "  epochs:     $start_epoch-$num_epochs   max-duration: $max_duration"
   local line
   for line in "$@"; do

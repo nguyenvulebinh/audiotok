@@ -331,8 +331,10 @@ def add_model_arguments(parser: argparse.ArgumentParser):
     parser.add_argument(
         "--fsq-levels",
         type=str,
-        default="8,5,5,5",
-        help="FSQ levels per codebook dimension. Codebook size is the product.",
+        default="4,4,4,4,4,4,4",
+        help="FSQ levels per codebook dimension. Codebook size is the product. "
+        "4,4,4,4,4,4,4 is 16384 codes, 12.5 x log2(16384) = 175 bit/s. "
+        "The 25 Hz recipe in ../ASR uses 8,5,5,5.",
     )
 
     parser.add_argument(

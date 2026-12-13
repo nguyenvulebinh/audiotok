@@ -26,6 +26,10 @@ bpe_model="data/lang_bpe_2000/bpe.model"
 tokenizer_downsample=2
 tokenizer_downsample_kernel=2
 tokenizer_left_context=64
+fsq_levels="4,4,4,4,4,4,4"
+tokenizer_num_layers=2
+tokenizer_heads=8
+base_lr=0.02
 init_ckpt="${HOME}/.cache/gipformer_ckpt/model.pt"
 dry_run=0
 code_dir="audiotok"
@@ -45,6 +49,10 @@ Stage 1: frozen gipformer (encoder, decoder, joiner), train the tokenizer only, 
   --tokenizer-downsample         token-rate reduction, 2 = 12.5 Hz (default: $tokenizer_downsample)
   --tokenizer-downsample-kernel  2 = non-overlapping, 4 = causal overlap + down_cache (default: $tokenizer_downsample_kernel)
   --tokenizer-left-context       post-quantizer conformer left context in tokens (default: $tokenizer_left_context)
+  --fsq-levels     FSQ levels; codebook size is the product (default: $fsq_levels)
+  --tokenizer-num-layers         post-quantizer conformer layers (default: $tokenizer_num_layers)
+  --tokenizer-heads              attention heads in the post-quantizer conformer (default: $tokenizer_heads)
+  --base-lr        tokenizer-only learning rate (default: $base_lr)
   --init-ckpt      gipformer1.5 model.pt (default: $init_ckpt)
   --code-dir       audiotok/ code to run, e.g. a git snapshot (default: $code_dir)
   --extra          extra train.py flags, appended last (default: none)
@@ -59,10 +67,12 @@ resolve_ckpt "$init_ckpt" "Download g-group-ai-lab/gipformer1.5-68M-rnnt model.p
 
 print_header "Stage 1" \
   "init-ckpt:  $INIT_CKPT_PATH" \
+  "lr:         base $base_lr" \
   "frozen:     encoder_embed, encoder, decoder, joiner (train audio_tokenizer only)" \
   "causal:     0"
 
 run_train \
+  --base-lr "$base_lr" \
   --causal 0 \
   --freeze-pretrained 1 \
   --init-ckpt "$INIT_CKPT_PATH"

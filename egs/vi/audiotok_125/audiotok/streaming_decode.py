@@ -54,7 +54,7 @@ from streaming_beam_search import (
 )
 from torch import Tensor, nn
 from torch.nn.utils.rnn import pad_sequence
-from train import add_model_arguments, get_model, get_params
+from train import add_model_arguments, get_model, get_params, map_noncausal_depthwise
 
 from icefall.checkpoint import (
     average_checkpoints,
@@ -129,7 +129,17 @@ def get_parser():
         "--exp-dir",
         type=str,
         default="zipformer/exp",
-        help="The experiment dir",
+        help="The experiment dir. With --checkpoint, this is only where logs "
+        "and transcripts are written; it defaults to the checkpoint's directory.",
+    )
+
+    parser.add_argument(
+        "--checkpoint",
+        type=str,
+        default="",
+        help="Load this file instead of averaging epochs in --exp-dir. "
+        "A bare state_dict or a dict with a 'model' key. Use this for a "
+        "released averaged checkpoint such as avg-step-last5.pt.",
     )
 
     parser.add_argument(
@@ -589,18 +599,11 @@ def decode_dataset(
       The first is the reference transcript, and the second is the
       predicted result.
     """
-    # kaldifeat is only needed for on-the-fly fbank here; research/evaluate.py
-    # reuses decode_one_chunk with precomputed features and does not need it.
-    from kaldifeat import Fbank, FbankOptions
-
+    # Cuts that already store fbank use those frames (same features the model
+    # was trained on). kaldifeat is only needed when a cut has audio and no
+    # features.
     device = model.device
-
-    opts = FbankOptions()
-    opts.device = device
-    opts.frame_opts.dither = 0
-    opts.frame_opts.snip_edges = False
-    opts.frame_opts.samp_freq = 16000
-    opts.mel_opts.num_bins = 80
+    fbank = None
 
     log_interval = 100
 
@@ -627,24 +630,35 @@ def decode_dataset(
         else:
             decode_stream.tok_states = []
 
-        audio: np.ndarray = cut.load_audio()
-        # audio.shape: (1, num_samples)
-        assert len(audio.shape) == 2
-        assert audio.shape[0] == 1, "Should be single channel"
-        assert audio.dtype == np.float32, audio.dtype
+        if cut.has_features:
+            feature = torch.from_numpy(cut.load_features()).to(device)
+        else:
+            if fbank is None:
+                from kaldifeat import Fbank, FbankOptions
 
-        # The trained model is using normalized samples
-        # - this is to avoid sending [-32k,+32k] signal in...
-        # - some lhotse AudioTransform classes can make the signal
-        #   be out of range [-1, 1], hence the tolerance 10
-        assert (
-            np.abs(audio).max() <= 10
-        ), "Should be normalized to [-1, 1], 10 for tolerance..."
+                opts = FbankOptions()
+                opts.device = device
+                opts.frame_opts.dither = 0
+                opts.frame_opts.snip_edges = False
+                opts.frame_opts.samp_freq = 16000
+                opts.mel_opts.num_bins = 80
+                fbank = Fbank(opts)
+            audio: np.ndarray = cut.load_audio()
+            # audio.shape: (1, num_samples)
+            assert len(audio.shape) == 2
+            assert audio.shape[0] == 1, "Should be single channel"
+            assert audio.dtype == np.float32, audio.dtype
 
-        samples = torch.from_numpy(audio).squeeze(0)
+            # The trained model is using normalized samples
+            # - this is to avoid sending [-32k,+32k] signal in...
+            # - some lhotse AudioTransform classes can make the signal
+            #   be out of range [-1, 1], hence the tolerance 10
+            assert (
+                np.abs(audio).max() <= 10
+            ), "Should be normalized to [-1, 1], 10 for tolerance..."
 
-        fbank = Fbank(opts)
-        feature = fbank(samples.to(device))
+            samples = torch.from_numpy(audio).squeeze(0)
+            feature = fbank(samples.to(device))
         decode_stream.set_features(feature, tail_pad_len=30)
         decode_stream.ground_truth = cut.supervisions[0].text
 
@@ -760,6 +774,8 @@ def main():
     parser = get_parser()
     LibriSpeechAsrDataModule.add_arguments(parser)
     args = parser.parse_args()
+    if args.checkpoint and args.exp_dir == "zipformer/exp":
+        args.exp_dir = str(Path(args.checkpoint).resolve().parent)
     args.exp_dir = Path(args.exp_dir)
 
     params = get_params()
@@ -817,7 +833,22 @@ def main():
     logging.info("About to create model")
     model = get_model(params)
 
-    if not params.use_averaged_model:
+    if params.checkpoint:
+        ckpt = torch.load(params.checkpoint, map_location="cpu", weights_only=False)
+        state = ckpt["model"] if isinstance(ckpt, dict) and "model" in ckpt else ckpt
+        state, n_mapped = map_noncausal_depthwise(state, model)
+        if n_mapped:
+            logging.info(f"mapped {n_mapped} non-causal depthwise convs")
+        missing, unexpected = model.load_state_dict(state, strict=False)
+        bad_missing = [k for k in missing if not k.startswith("audio_tokenizer.")]
+        bad_unexpected = [k for k in unexpected if not k.startswith("ctc_output.")]
+        if bad_missing or bad_unexpected:
+            raise RuntimeError(
+                f"checkpoint {params.checkpoint} does not match the model: "
+                f"missing={bad_missing[:8]} unexpected={bad_unexpected[:8]}"
+            )
+        logging.info(f"Loaded {params.checkpoint}")
+    elif not params.use_averaged_model:
         if params.iter > 0:
             filenames = find_checkpoints(params.exp_dir, iteration=-params.iter)[
                 : params.avg

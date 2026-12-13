@@ -31,8 +31,10 @@ flowchart LR
   frames, and streaming carries a `down_cache` of shape `(N, 512, 2)`.
   Both start as the mean of the current pair.
 - `--tokenizer-left-context 64`: in token frames (5.12 s, same span as 128 at 25 Hz).
-- `--fsq-levels 8,5,5,5`: 1000 codes, 12.5 x log2(1000) = **124.6 bit/s**
-  (the 25 Hz recipe is 249 bit/s).
+- `--fsq-levels 4,4,4,4,4,4,4`: 16384 codes, 12.5 x log2(16384) = **175 bit/s**
+  (the 25 Hz recipe at `8,5,5,5` is 249 bit/s).
+- `--tokenizer-num-layers 2`, `--tokenizer-heads 8`: post-quantizer conformer.
+  Stage 1 uses `--base-lr 0.02`. Stages 2 and 3 stay at 0.0045.
 - The upsampler starts as a plain repeat (its Linear is zero-initialized). It
   cannot add token information; capacity belongs before the quantizer.
 
@@ -60,18 +62,18 @@ flowchart LR
   rounded (checkpoint averaging turns 5 into 4.9999962, which silently breaks
   the odd/even grid offset in the 25 Hz recipe too).
 - `audiotok/train.py`: `--tokenizer-downsample`, `--tokenizer-downsample-kernel`,
-  `--tokenizer-left-context 64`, chunk-size validation, the proxy budget
-  `--max-train-batches` / `--max-train-minutes` (save `exp-dir/proxy-final.pt`, exit),
-  and `map_noncausal_depthwise`: a causal model warm-started from a non-causal
-  checkpoint (stage3 from stage2, L2 from L1) gets its depthwise convs mapped
-  instead of left random (the 25 Hz recipe loses all 32 of them).
+  `--tokenizer-left-context 64`, `--fsq-levels 4,4,4,4,4,4,4`, chunk-size
+  validation, and `map_noncausal_depthwise`: a causal model warm-started from a
+  non-causal checkpoint gets its depthwise convs mapped instead of left random
+  (the 25 Hz recipe loses all 32 of them).
 - `audiotok/extract_tokens.py`: token lengths, trims the streaming tail padding.
 - `audiotok/verify_tokens.py`: correctness for ds1 / ds2-k2 / ds2-k4 / the CLI
   config, token-length stats, `--device`.
 - `audiotok/export.py`, `audiotok/export-onnx-streaming.py`: `down_cache`,
   chunk-size assert, metadata, opset 14.
-- `audiotok/streaming_decode.py`: `kaldifeat` imported lazily (only its own
-  on-the-fly fbank needs it; it is not installed in the `audiotok` env).
+- `audiotok/streaming_decode.py`: `--checkpoint` loads a released file such
+  as `avg-step-last5.pt`. Cuts that already have fbank use those frames;
+  `kaldifeat` is imported only when a cut has audio and no features.
 - Stage scripts: renamed to the 3-stage layout (see Run), shared code in
   `common.sh`, tokenizer variables, `--dry-run 1`, DDP ports 12374-12376 (ASR
   uses 1236x).
@@ -101,49 +103,41 @@ bash stage1.sh
 bash stage2.sh
 bash stage3.sh
 bash stage3.sh --from-scratch 1   # causal from random init -> audiotok/exp_stage3_scratch
+bash stage1-3.sh                  # stage 1 (5 epochs) then stage 3 (10 epochs); skips stage 2
 # options: --gpus 2,3 --world-size 2 --tokenizer-downsample-kernel 4 ...
 # --dry-run 1 prints the resolved train.py command without training
 ```
 
 `common.sh` holds the shared setup (conda, checks, `PYTHONPATH`, tokenizer
 flags, `train.py` call); each `stageN.sh` only sets its defaults and stage flags.
+`../ASR` stays the 25 Hz recipe (`--tokenizer-downsample 1`, FSQ `8,5,5,5`,
+left context 128).
 
-Checks, evaluation, tokens, export:
+## Released checkpoint
+
+The weights to share are one file, `avg-step-last5.pt` (not stored in git). It
+was trained by `stage1-3.sh` into `audiotok/exp_stage1-3/stage3`: stage 1 for 5
+epochs, then causal stage 3 for 10 epochs. The average is the last five
+step checkpoints, with FSQ level buffers taken from the newest of those saves.
+
+On test_s1 (760 utts, greedy):
+
+| setting | WER | bit/s |
+|---|---:|---:|
+| streaming, chunk 32 / left 256 | 6.88 | 175 |
+| offline | 4.88 | 175 |
 
 ```bash
-python3 audiotok/verify_tokens.py --mode correctness --device cpu
-CUDA_VISIBLE_DEVICES=1 python3 research/smoke_test.py
-python3 research/evaluate.py --mode streaming --exp-dir audiotok/exp_stage3 \
-  --epoch 20 --avg 5 --use-averaged-model 1 --causal 1 --chunk-size 32 --left-context-frames 256
-python3 audiotok/extract_tokens.py --checkpoint audiotok/exp_stage3/epoch-20.pt \
-  --use-audio-tokenizer 1 --causal 1 --chunk-size 32 --left-context-frames 256 \
-  --cuts data/fbank/vi_cuts_test_s1.jsonl.gz --output audiotok/exp_stage3/tokens_test.jsonl
-python3 audiotok/export-onnx-streaming.py --exp-dir audiotok/exp_stage3 --epoch 20 --avg 5 \
-  --tokens data/lang_bpe_2000/tokens.txt --use-audio-tokenizer 1 \
+python3 audiotok/streaming_decode.py \
+  --checkpoint /path/to/avg-step-last5.pt \
+  --bpe-model data/lang_bpe_2000/bpe.model \
+  --use-audio-tokenizer 1 \
+  --decoding-method greedy_search \
   --causal 1 --chunk-size 32 --left-context-frames 256
+python3 audiotok/extract_tokens.py --checkpoint /path/to/avg-step-last5.pt \
+  --use-audio-tokenizer 1 --causal 1 --chunk-size 32 --left-context-frames 256 \
+  --cuts data/fbank/vi_cuts_test_s1.jsonl.gz --output tokens_test.jsonl
+python3 audiotok/verify_tokens.py --mode correctness --device cpu
 ```
 
-## Research (autonomous campaign)
-
-[`research/`](research/) is an autoresearch-style harness run as a 4-day
-autonomous campaign on GPUs 2-7: fixed budgets and a fixed evaluation
-(`research/evaluate.py`, full `test_s1` greedy WER plus gates) at three levels
-(L1 frozen Stage-1 proxy, L2 short causal proxy, L3 shortened full chain), a git
-keep/discard loop, an always-on job scheduler, and a cron-triggered headless
-cursor-agent that wakes every 20 min. The agent's instructions are
-[`research/program.md`](research/program.md); start with
-[`research/HANDOFF.md`](research/HANDOFF.md).
-
-```bash
-bash research/start_campaign.sh --tag dec10   # start (when GPUs 2-7 are free)
-python3 research/status.py                    # digest: phase, GPUs, queue, results
-bash research/stop_campaign.sh                # stop (running jobs finish)
-```
-
-Reference results on test_s1 (760 utts, greedy):
-
-| id | WER | bit/s | notes |
-|---|---|---|---|
-| CEILING | 4.31 | n/a | gipformer, no tokenizer, offline |
-| TARGET25 | 7.82 | 249 | `../ASR` exp_stage2 epoch 20 avg 5, streaming chunk 32 / left 256: final score to beat |
-| init125 | (>100) | 125 | untrained 12.5 Hz tokenizer, pipeline check only |
+Tokenizer flags can be omitted: the defaults in this folder match that file.

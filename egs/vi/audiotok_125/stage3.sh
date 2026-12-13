@@ -24,6 +24,9 @@ bpe_model="data/lang_bpe_2000/bpe.model"
 tokenizer_downsample=2
 tokenizer_downsample_kernel=2
 tokenizer_left_context=64
+fsq_levels="4,4,4,4,4,4,4"
+tokenizer_num_layers=2
+tokenizer_heads=8
 chunk_size="16,32,64,-1"
 left_context_frames="64,128,256,-1"
 from_scratch=0
@@ -51,6 +54,9 @@ Stage 3 (target): full fine-tune, causal, warm-start from Stage 2.
   --tokenizer-downsample         token-rate reduction, 2 = 12.5 Hz (default: $tokenizer_downsample)
   --tokenizer-downsample-kernel  2 = non-overlapping, 4 = causal overlap + down_cache (default: $tokenizer_downsample_kernel)
   --tokenizer-left-context       post-quantizer conformer left context in tokens (default: $tokenizer_left_context)
+  --fsq-levels     FSQ levels; codebook size is the product (default: $fsq_levels)
+  --tokenizer-num-layers         post-quantizer conformer layers (default: $tokenizer_num_layers)
+  --tokenizer-heads              attention heads in the post-quantizer conformer (default: $tokenizer_heads)
   --chunk-size     causal chunk sizes, multiples of 4 (default: $chunk_size)
   --left-context-frames  causal left contexts (default: $left_context_frames)
   --init-ckpt      Stage-2 checkpoint (default: audiotok/exp_stage2/epoch-6.pt; unused with --from-scratch 1)

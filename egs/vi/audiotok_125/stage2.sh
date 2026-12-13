@@ -24,6 +24,9 @@ bpe_model="data/lang_bpe_2000/bpe.model"
 tokenizer_downsample=2
 tokenizer_downsample_kernel=2
 tokenizer_left_context=64
+fsq_levels="4,4,4,4,4,4,4"
+tokenizer_num_layers=2
+tokenizer_heads=8
 init_ckpt="audiotok/exp_stage1/epoch-10.pt"
 base_lr=0.0045
 lr_batches=15000
@@ -46,6 +49,9 @@ Stage 2: full fine-tune, non-causal, warm-start from Stage 1.
   --tokenizer-downsample         token-rate reduction, 2 = 12.5 Hz (default: $tokenizer_downsample)
   --tokenizer-downsample-kernel  2 = non-overlapping, 4 = causal overlap + down_cache (default: $tokenizer_downsample_kernel)
   --tokenizer-left-context       post-quantizer conformer left context in tokens (default: $tokenizer_left_context)
+  --fsq-levels     FSQ levels; codebook size is the product (default: $fsq_levels)
+  --tokenizer-num-layers         post-quantizer conformer layers (default: $tokenizer_num_layers)
+  --tokenizer-heads              attention heads in the post-quantizer conformer (default: $tokenizer_heads)
   --init-ckpt      Stage-1 checkpoint (default: $init_ckpt)
   --base-lr        (default: $base_lr)
   --lr-batches     Eden batch scale (default: $lr_batches)
